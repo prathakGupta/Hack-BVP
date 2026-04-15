@@ -113,6 +113,7 @@ export const PROFILES = {
       'How often do you feel like you are running on fumes — even after sleeping?',
     ],
   },
+
 };
 
 /* ── Frequency scale (shared across all profiles) ─────────────────────── */
@@ -211,9 +212,17 @@ export default function MentalHealthIntake({ onComplete }) {
   }, [profile, severity, avgScore, onComplete, setBaselineArousalScore]);
 
   const skip = useCallback(() => {
-    // Default to burnout/forge so the app is immediately usable
-    onComplete({ profileId: 'burnout', severity: 'mild', avgScore: 2, primaryTab: 'forge' });
-  }, [onComplete]);
+    const avgScore = 2;
+    const baselineArousalScore = setBaselineArousalScore(avgScore);
+    // Default to burnout/forge so the app is immediately usable.
+    onComplete({
+      profileId: 'burnout',
+      severity: 'mild',
+      avgScore,
+      primaryTab: 'forge',
+      baselineArousalScore,
+    });
+  }, [onComplete, setBaselineArousalScore]);
 
   return (
     /* Full-screen overlay — position:fixed is correct here because this

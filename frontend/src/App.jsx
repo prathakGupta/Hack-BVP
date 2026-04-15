@@ -91,6 +91,7 @@ export default function App() {
   });
   const [showLanding,  setShowLanding]  = useState(!isPortalView);
   const [showIntake,   setShowIntake]   = useState(false);
+  const intakeKey = user?.id ? `aura-intake-complete:${user.id}` : null;
 
   // Ref so the profile-tab effect only fires once on mount,
   // not every time the profile object reference changes.
@@ -133,12 +134,31 @@ export default function App() {
 
   /* ── Show intake on first visit (no stored profile) ── */
   useEffect(() => {
-    if (!isInitialized || isPortalView || showLanding) return;
-    if (!userProfile) {
-      const t = setTimeout(() => setShowIntake(true), 500);
+    if (!isInitialized || isPortalView || showLanding || !user?.id || !onboardingComplete) return;
+
+    const hasValidProfile = Boolean(userProfile && PROFILES[userProfile.profileId]);
+    const intakeDone = intakeKey ? localStorage.getItem(intakeKey) === '1' : false;
+
+    if (!hasValidProfile && userProfile) {
+      clearUserProfile();
+    }
+
+    if (!intakeDone || !hasValidProfile) {
+      const t = setTimeout(() => setShowIntake(true), 350);
       return () => clearTimeout(t);
     }
-  }, [isInitialized, userProfile, isPortalView, showLanding]);
+
+    setShowIntake(false);
+  }, [
+    isInitialized,
+    isPortalView,
+    showLanding,
+    user?.id,
+    onboardingComplete,
+    userProfile,
+    intakeKey,
+    clearUserProfile,
+  ]);
 
   /* ── Set default tab from profile — fires ONCE per session ── */
   useEffect(() => {
@@ -174,6 +194,9 @@ export default function App() {
   /* ── Intake handlers ── */
   const handleIntakeComplete = (profileData) => {
     setUserProfile(profileData);
+    if (intakeKey) {
+      localStorage.setItem(intakeKey, '1');
+    }
     setShowIntake(false);
     // Only set the profile's recommended tab if no task was resumed.
     if (!resumeBanner) {
@@ -188,6 +211,9 @@ export default function App() {
   };
 
   const handleRetakeIntake = () => {
+    if (intakeKey) {
+      localStorage.removeItem(intakeKey);
+    }
     clearUserProfile();
     profileTabSetRef.current = false;
     setShowIntake(true);
@@ -339,9 +365,6 @@ export default function App() {
                   </div>
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-                    {userProfile && (
-                      <ProfileBadge profile={userProfile} onReset={handleRetakeIntake} />
-                    )}
                     {user && role === "user" && (
                       <motion.button
                         onClick={() => navigate("/profile")}

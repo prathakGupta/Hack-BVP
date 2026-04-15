@@ -9,7 +9,8 @@ async def post_vocal_stress_event(
     *,
     user_id: str | None,
     emotion: str,
-    arousal_score: float,
+    aura_arousal: float,
+    groq_arousal: float,
     task_context: str | None = None,
 ) -> None:
     if not user_id:
@@ -19,7 +20,9 @@ async def post_vocal_stress_event(
     payload = {
         "userId": user_id,
         "emotion": emotion,
-        "arousalScore": arousal_score,
+        "auraArousal": aura_arousal,
+        "groqArousal": groq_arousal,
+        "arousalScore": max(aura_arousal, groq_arousal), # Fallback for old code
         "taskContext": task_context,
     }
 

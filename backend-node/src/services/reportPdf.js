@@ -132,7 +132,9 @@ const ClinicalReportDocument = ({ report }) => {
       React.createElement(InfoRow, { label: "Patient ID", value: String(report.userId || "N/A").slice(0, 12) }),
       React.createElement(InfoRow, { label: "Current Task", value: report.currentTask }),
       React.createElement(InfoRow, { label: "Blocker", value: report.selectedBlocker }),
-      React.createElement(InfoRow, { label: "Vocal Arousal", value: `${Number(report.vocalArousalScore || 0).toFixed(1)} / 10` }),
+      React.createElement(InfoRow, { label: "Vocal Arousal (Max)", value: `${Number(report.vocalArousalScore || 0).toFixed(1)} / 10` }),
+      report.auraArousalScore != null && React.createElement(InfoRow, { label: "Aura Acoustic Score", value: `${Number(report.auraArousalScore).toFixed(1)} / 10` }),
+      report.groqArousalScore != null && React.createElement(InfoRow, { label: "Groq Semantic Score", value: `${Number(report.groqArousalScore).toFixed(1)} / 10` }),
       
       React.createElement(View, { style: styles.divider }),
 

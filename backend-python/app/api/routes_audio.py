@@ -38,8 +38,27 @@ async def ws_audio(websocket: WebSocket):
 
             raw_chunk = message.get("bytes")
             if raw_chunk is not None:
-                for outbound in session.process_chunk(raw_chunk):
-                    await websocket.send_json(outbound)
+                results = session.process_chunk(raw_chunk)
+                for outbound in results:
+                    if outbound.get("type") == "_async_utterance":
+                        merged_audio = outbound["_merged_audio"]
+                        vocal_emotion = outbound.get("_vocal_emotion", "calm")
+                        aura_arousal = outbound.get("_aura_arousal", 5.0)
+                        
+                        # Send immediate "thinking" indicator so UI doesn't feel frozen
+                        await websocket.send_json({
+                            "type": "transcript",
+                            "text": "Listening... 🎙️",
+                        })
+                        
+                        # Run Groq transcription + response
+                        async_results = await session.finish_utterance_async(
+                            merged_audio, vocal_emotion, aura_arousal
+                        )
+                        for async_msg in async_results:
+                            await websocket.send_json(async_msg)
+                    else:
+                        await websocket.send_json(outbound)
                 continue
 
             text_message = message.get("text")

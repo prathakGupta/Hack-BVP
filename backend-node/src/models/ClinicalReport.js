@@ -64,6 +64,8 @@ const ClinicalReportSchema = new mongoose.Schema(
     currentTask:         { type:String, default:"", maxlength:500 },
     selectedBlocker:     { type:String, default:"", maxlength:200 },
     vocalArousalScore:   { type:Number, min:1, max:10, default:5 },
+    auraArousalScore:    { type:Number, min:1, max:10, default:null },
+    groqArousalScore:    { type:Number, min:1, max:10, default:null },
     initialAnxietyQuery: { type:String, default:"", maxlength:3000 },
     aiStressSummary:     { type:String, default:"", maxlength:2500 },
     riskLevel:           { type:String, enum:["watch","pre-burnout","acute-distress"], default:"watch" },

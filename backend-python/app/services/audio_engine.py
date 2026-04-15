@@ -1,13 +1,14 @@
 # backend-python/app/services/audio_engine.py
 # ---------------------------------------------------------------
-# AuraOS Emotion Engine -- ML-powered audio analysis
+# AuraOS Emotion Engine -- ML-powered audio analysis (v2)
 #
-# At startup, loads the 3-model ensemble trained by train_ensemble.py.
+# At startup, loads the LightGBM model trained by train_v2.py.
 # Falls back to heuristic scoring if models are not found.
 # ---------------------------------------------------------------
 from __future__ import annotations
 
 import os
+import sys
 import pathlib
 from dataclasses import dataclass, field
 from typing import Optional
@@ -20,6 +21,13 @@ try:
     HAS_JOBLIB = True
 except ImportError:
     HAS_JOBLIB = False
+
+try:
+    import lightgbm as lgb
+    HAS_LGB = True
+except ImportError:
+    HAS_LGB = False
+    print("[WARN] [EmotionEngine] lightgbm not installed -- heuristic mode only.")
 
 try:
     import parselmouth
@@ -52,7 +60,7 @@ class AudioFeatures:
     shimmer: float = 0.0
     hnr: float = 0.0
     f0_mean: float = 0.0
-    model_source: str = "heuristic"   # "heuristic" | "ensemble" | "wav2vec2"
+    model_source: str = "heuristic"   # "heuristic" | "lightgbm" | "wav2vec2"
 
 
 _EMPTY = AudioFeatures(
@@ -72,7 +80,8 @@ def _find_model_dir() -> str:
     ]
     for c in candidates:
         p = os.path.normpath(c)
-        if os.path.isdir(p) and os.path.exists(os.path.join(p, "emotion_rf.pkl")):
+        # Instead of emotion_rf.pkl, check for feature_scaler.pkl to verify dir
+        if os.path.isdir(p) and os.path.exists(os.path.join(p, "feature_scaler.pkl")):
             return p
     return os.path.normpath(candidates[0])
 
@@ -81,12 +90,10 @@ def _find_model_dir() -> str:
 
 class EmotionEngine:
     """
-    Loads the 3-model ensemble and exposes `analyze_chunk()`.
+    Loads the v2 LightGBM model and exposes `analyze_chunk()`.
 
     Models:
-      emotion_rf.pkl      -- RandomForest emotion classifier (calm / mild / high)
-      arousal_xgb.pkl     -- XGBoost arousal regressor (1-10)
-      stress_mlp.pkl      -- MLP stress scorer (clinical features)
+      emotion_lgb.txt     -- LightGBM model
       feature_scaler.pkl  -- StandardScaler fitted on training data
       label_encoder.pkl   -- LabelEncoder (class index <-> string)
     """
@@ -94,9 +101,7 @@ class EmotionEngine:
     LABELS = ["calm", "mild_anxiety", "high_anxiety"]
 
     def __init__(self):
-        self.rf = None
-        self.xgb = None
-        self.mlp = None
+        self.lgb_model = None
         self.scaler = None
         self.le = None
         self.is_ready = False
@@ -109,31 +114,26 @@ class EmotionEngine:
     # -- Model loading -------------------------------------------------
 
     def _load(self):
-        if not HAS_JOBLIB:
-            print("[WARN] [EmotionEngine] joblib not installed -- heuristic mode only.")
+        if not HAS_JOBLIB or not HAS_LGB:
+            print("[WARN] [EmotionEngine] Missing requirements (joblib or lightgbm) -- heuristic mode only.")
             return
 
         model_dir = _find_model_dir()
-        needed = ["emotion_rf.pkl", "feature_scaler.pkl", "label_encoder.pkl"]
-        if not all(os.path.exists(os.path.join(model_dir, f)) for f in needed):
-            print(f"[WARN] [EmotionEngine] Models not found in {model_dir} -- heuristic mode.")
+        needed = ["emotion_lgb.txt", "feature_scaler.pkl", "label_encoder.pkl"]
+        # Fallback to older rf if lgb is missing (during migration)
+        # if not all(os.path.exists(os.path.join(model_dir, f)) for f in needed):
+        # We will strictly look for lgb to ensure v2 is running.
+        if not os.path.exists(os.path.join(model_dir, "emotion_lgb.txt")):
+            print(f"[WARN] [EmotionEngine] v2 LightGBM model not found in {model_dir} -- heuristic mode.")
             return
 
         try:
-            self.rf = joblib.load(os.path.join(model_dir, "emotion_rf.pkl"))
+            self.lgb_model = lgb.Booster(model_file=os.path.join(model_dir, "emotion_lgb.txt"))
             self.scaler = joblib.load(os.path.join(model_dir, "feature_scaler.pkl"))
             self.le = joblib.load(os.path.join(model_dir, "label_encoder.pkl"))
 
-            xgb_path = os.path.join(model_dir, "arousal_xgb.pkl")
-            if os.path.exists(xgb_path):
-                self.xgb = joblib.load(xgb_path)
-
-            mlp_path = os.path.join(model_dir, "stress_mlp.pkl")
-            if os.path.exists(mlp_path):
-                self.mlp = joblib.load(mlp_path)
-
             self.is_ready = True
-            print(f"[OK] [EmotionEngine] ML ensemble loaded from {model_dir}")
+            print(f"[OK] [EmotionEngine] LightGBM model loaded from {model_dir}")
         except Exception as e:
             print(f"[ERR] [EmotionEngine] Failed to load models: {e}")
 
@@ -215,9 +215,9 @@ class EmotionEngine:
             # Chroma
             chroma = librosa.feature.chroma_stft(y=y, sr=sr).mean(axis=1)
 
-            # Prosody
+            # Prosody - skipping parselmouth for speed unless requested, or if length allows
             jitter, shimmer, hnr = 0.0, 0.0, 0.0
-            if HAS_PARSELMOUTH:
+            if HAS_PARSELMOUTH and y.size > sr * 1.0: # Only on longer chunks
                 try:
                     # Write to temp buffer for parselmouth
                     import tempfile, soundfile as sf
@@ -299,29 +299,17 @@ class EmotionEngine:
 
         feat_scaled = self.scaler.transform(feat_vec.reshape(1, -1))
 
-        # Model 1: RF emotion
-        rf_probs = self.rf.predict_proba(feat_scaled)[0]
-        rf_pred = int(rf_probs.argmax())
-        emotion = self.le.inverse_transform([rf_pred])[0]
-        confidence = float(rf_probs.max())
+        # Model 1: LightGBM Emotion Classifier
+        lgb_probs = self.lgb_model.predict(feat_scaled)[0]
+        lgb_pred = int(lgb_probs.argmax())
+        emotion = self.le.inverse_transform([lgb_pred])[0]
+        confidence = float(lgb_probs.max())
+        source = "lightgbm"
 
-        # Model 2: XGBoost arousal
-        if self.xgb is not None:
-            arousal = float(self.xgb.predict(feat_scaled)[0])
-            arousal = max(1.0, min(10.0, arousal))
-        else:
-            arousal = round(1.0 + stress_h * 9.0, 2)
-
-        # Model 3: MLP stress (clinical features only, indices 80:103)
-        if self.mlp is not None:
-            clinical_feats = feat_scaled[:, 80:103]
-            mlp_probs = self.mlp.predict_proba(clinical_feats)[0]
-            # Ensemble: blend RF 60% + MLP 40%
-            blended = 0.6 * rf_probs + 0.4 * mlp_probs
-            ensemble_pred = int(blended.argmax())
-            emotion = self.le.inverse_transform([ensemble_pred])[0]
-            confidence = float(blended.max())
-            source = "ensemble"
+        # Calculate a pseudo-arousal score based on LightGBM probabilities
+        # calm -> 2.5, mild -> 5.5, high -> 8.5
+        arousal = float(lgb_probs[0] * 2.5 + lgb_probs[1] * 5.5 + lgb_probs[2] * 8.5)
+        arousal = _clamp(arousal, 1.0, 10.0)
 
         # -- Optional: deep learning (wav2vec2) integration --
         if self.has_wav2vec2 and self.w2v_model is not None:
@@ -349,31 +337,28 @@ class EmotionEngine:
                     probs = F.softmax(logits, dim=-1).squeeze(0).cpu().numpy()
                 
                 # Align probabilities to the label encoder's order
-                # W2V model's labels were {'calm':0, 'mild_anxiety':1, 'high_anxiety':2} or so.
-                # Actually, our LABEL2ID in the training script: {"calm":0, "mild_anxiety":1, "high_anxiety":2}
-                # Let's dynamically map them. The training script saved LABEL2ID and ID2LABEL but we
-                # rebuild the model without it directly here. We should use standard mapping.
-                # W2V uses index 0: calm, 1: mild, 2: high.
-                # Scikit le classes are often alphabetized: 0: calm, 1: high, 2: mild.
-                # Let's align based on the string labels.
-                
                 w2v_labels = ["calm", "mild_anxiety", "high_anxiety"]
                 scikit_probs = np.zeros(3)
                 for i, lab in enumerate(self.le.classes_):
                     w2v_idx = w2v_labels.index(lab)
                     scikit_probs[i] = probs[w2v_idx]
                 
-                # Blend: Heavily favor Wav2Vec2 (80%) over acoustic MLP (20%)
-                final_probs = 0.8 * scikit_probs + 0.2 * blended
+                # Blend: Heavily favor Wav2Vec2 (80%) over Acoustic LightGBM (20%)
+                final_probs = 0.8 * scikit_probs + 0.2 * lgb_probs
                 final_pred = int(final_probs.argmax())
                 emotion = self.le.inverse_transform([final_pred])[0]
                 confidence = float(final_probs.max())
+                
+                # Recalculate arousal from blended
+                arousal = float(final_probs[0] * 2.5 + final_probs[1] * 5.5 + final_probs[2] * 8.5)
+                arousal = _clamp(arousal, 1.0, 10.0)
+
                 source = "wav2vec2_ensemble"
             except Exception as e:
                 print(f"[WARN] wav2vec2 inference failed: {e}")
 
         # Phase 4: Enforce Baseline Confidence boundaries
-        if confidence < 0.50:
+        if confidence < 0.35:
              emotion = _emotion_from_stress(stress_h)
              # Throttle arousal prediction towards safer heuristic
              arousal = round(1.0 + stress_h * 9.0, 2)
@@ -415,9 +400,9 @@ def _clamp(v: float, lo: float = 0.0, hi: float = 1.0) -> float:
 
 
 def _emotion_from_stress(s: float) -> str:
-    if s >= 0.72:
+    if s >= 0.55:
         return "high_anxiety"
-    if s >= 0.42:
+    if s >= 0.28:
         return "mild_anxiety"
     return "calm"
 

@@ -217,15 +217,14 @@ export const triggerAlertHandler = async (req, res, next) => {
 };
 
 // ── POST /api/clinical/vocal-stress ──────────────────────────────────────────
-// Called by Python backend (or Node proxy) after each Aura Voice session.
 export const logVocalStressHandler = async (req, res, next) => {
   try {
-    const { userId, emotion, arousalScore, taskContext } = req.body;
+    const { userId, emotion, arousalScore, auraArousal, groqArousal, taskContext } = req.body;
     if (!userId) throw new AppError("userId is required.", 400);
 
     const user = await UserState.findOrCreate(userId);
     user.ensureClinicalTelemetry?.();
-    user.clinicalTelemetry.vocalStressEvents.push({ emotion, arousalScore, taskContext });
+    user.clinicalTelemetry.vocalStressEvents.push({ emotion, arousalScore, auraArousal, groqArousal, taskContext });
     await user.save();
 
     evaluateBurnoutRisk(userId).then(async (risk) => {
@@ -401,6 +400,8 @@ export const generateSessionReportHandler = async (req, res, next) => {
       currentTask,
       selectedBlocker,
       vocalArousalScore,
+      auraArousalScore,
+      groqArousalScore,
       initialAnxietyQuery,
       aiStressSummary,
       sendToGuardian = false,
@@ -430,6 +431,8 @@ export const generateSessionReportHandler = async (req, res, next) => {
       200
     );
     const resolvedArousal = Math.min(10, Math.max(1, Number(vocalArousalScore) || 5));
+    const resolvedAuraArousal = auraArousalScore ? Math.min(10, Math.max(1, Number(auraArousalScore))) : null;
+    const resolvedGroqArousal = groqArousalScore ? Math.min(10, Math.max(1, Number(groqArousalScore))) : null;
 
     let brief;
     if (aiStressSummary) {
@@ -484,6 +487,8 @@ export const generateSessionReportHandler = async (req, res, next) => {
       currentTask: resolvedTask,
       selectedBlocker: resolvedBlocker,
       vocalArousalScore: resolvedArousal,
+      auraArousalScore: resolvedAuraArousal,
+      groqArousalScore: resolvedGroqArousal,
       initialAnxietyQuery: toSafeString(initialAnxietyQuery || sessionSnapshot?.initialAnxietyQuery || "", 3000),
       aiStressSummary: toSafeString(brief.observed_pattern || aiStressSummary || "", 2500),
       riskLevel: ["watch", "pre-burnout", "acute-distress"].includes(brief.risk_level)
