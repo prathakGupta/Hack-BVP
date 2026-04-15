@@ -1,3 +1,17 @@
+# NOTE:
+# This dependency set is pinned for Python 3.12 (and 3.11).
+# Python 3.13 is not supported by several pinned ML wheels in this file.
+#
+# Recommended setup on Windows:
+#   py -3.12 -m venv .venv
+#   .venv\Scripts\activate
+#   pip install -r requirements.txt
+#
+# Recommended setup on macOS/Linux:
+#   python3.12 -m venv .venv
+#   source .venv/bin/activate
+#   pip install -r requirements.txt
+
 # Web Framework & Server (Fast & Async)
 fastapi==0.110.0
 uvicorn==0.27.1

@@ -103,7 +103,7 @@ A personalized, scientifically-backed recovery system engineered for users needi
 
 ### Prerequisites
 - Node.js 20+
-- Python 3.11+
+- Python 3.11 or 3.12 (3.12 recommended for backend-python)
 - MongoDB Atlas account (free tier works)
 - API keys: Gemini, Groq, ElevenLabs
 
@@ -156,7 +156,7 @@ cd backend-python && uvicorn app.main:app --reload --port 8000
 The Python backend handles the voice emotion recognition. Here is how to set it up step-by-step:
 
 ### 1. Install Python
-If you don't have it, download and install **Python 3.11 or 3.12** from [python.org](https://www.python.org/downloads/). 
+If you don't have it, download and install **Python 3.12** from [python.org](https://www.python.org/downloads/). 
 > [!IMPORTANT]
 > During installation, make sure to check the box that says **"Add Python to PATH"**.
 
@@ -173,12 +173,16 @@ cd path/to/Aura-OS/backend-python
 ### 4. Create a "Private" Environment
 This keeps the project dependencies separate from your computer.
 ```bash
-python -m venv venv
+# Windows
+py -3.12 -m venv .venv
+
+# Mac/Linux
+python3.12 -m venv .venv
 ```
 
 ### 5. Activate the Environment
-- **Windows:** `venv\Scripts\activate`
-- **Mac/Linux:** `source venv/bin/activate`
+- **Windows:** `.venv\Scripts\activate`
+- **Mac/Linux:** `source .venv/bin/activate`
 
 ### 6. Install the dependencies
 This might take a few minutes as it downloads the AI and audio processing tools.

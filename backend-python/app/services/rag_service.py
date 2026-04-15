@@ -36,13 +36,21 @@ except ImportError:
 
 try:
     from langchain.prompts import PromptTemplate
-    from langchain_groq import ChatGroq
-    from pydantic import BaseModel, Field
 except ImportError:
     PromptTemplate = None
+
+try:
+    from langchain_groq import ChatGroq
+except ImportError:
     ChatGroq = None
+
+try:
+    from pydantic import BaseModel, Field
+    PYDANTIC_AVAILABLE = True
+except ImportError:
     BaseModel = None
     Field = None
+    PYDANTIC_AVAILABLE = False
 
 
 # ── Paths ───────────────────────────────────────────────────────────────
@@ -220,15 +228,20 @@ def _get_rag_llm():
         return None
 
 
-class RecoveryProtocolModel(BaseModel):
-    diagnosis_baseline: str = Field(..., description="Baseline diagnosis summary (e.g. 'High Cortisol / Acute Anxiety')")
-    neuro_diet_plan: list[str] = Field(..., description="List of specific, strict neurochemical diet interventions")
-    somatic_exercise_plan: str = Field(..., description="Specific, somatic exercise plan to lower or raise appropriate biomarkers")
-    confidence_anchor: str = Field(..., description="A brief reminder to anchor the user's confidence based on any small wins")
-    disclaimer: str = Field(
-        default="AuraOS provides neuro-supportive lifestyle suggestions, not medical prescriptions. Consult a doctor for severe symptoms.",
-        description="Standard medical liability disclaimer"
-    )
+if PYDANTIC_AVAILABLE:
+    class RecoveryProtocolModel(BaseModel):
+        diagnosis_baseline: str = Field(..., description="Baseline diagnosis summary (e.g. 'High Cortisol / Acute Anxiety')")
+        neuro_diet_plan: list[str] = Field(..., description="List of specific, strict neurochemical diet interventions")
+        somatic_exercise_plan: str = Field(..., description="Specific, somatic exercise plan to lower or raise appropriate biomarkers")
+        confidence_anchor: str = Field(..., description="A brief reminder to anchor the user's confidence based on any small wins")
+        disclaimer: str = Field(
+            default="AuraOS provides neuro-supportive lifestyle suggestions, not medical prescriptions. Consult a doctor for severe symptoms.",
+            description="Standard medical liability disclaimer"
+        )
+else:
+    # Placeholder to keep module importable when pydantic is unavailable.
+    class RecoveryProtocolModel:  # type: ignore[no-redef]
+        pass
 
 _RAG_PROMPT_TEMPLATE = """You are a clinical recovery protocol generator for AuraOS.
 Synthesize evidence-based recommendations from real medical research provided below.
@@ -307,7 +320,7 @@ def generate_recovery_protocol(
     )
 
     try:
-        if hasattr(llm, 'with_structured_output') and BaseModel is not None:
+        if hasattr(llm, 'with_structured_output') and PYDANTIC_AVAILABLE:
             llm_with_structure = llm.with_structured_output(RecoveryProtocolModel)
             chain = prompt | llm_with_structure
             structured_response = chain.invoke({
