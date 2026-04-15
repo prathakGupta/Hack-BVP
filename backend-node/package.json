@@ -7,7 +7,8 @@
   "scripts": {
     "start": "node server.js",
     "dev": "npx nodemon server.js",
-    "db:reset": "node src/scripts/reset-db.js"
+    "db:reset": "node src/scripts/reset-db.js",
+    "audit:integration": "node src/scripts/integration-audit.js"
   },
   "dependencies": {
     "@google/generative-ai": "^0.24.1",

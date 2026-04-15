@@ -4,15 +4,27 @@ import dotenv from "dotenv";
 
 dotenv.config();
 
-const transporter = nodemailer.createTransport({
-  host: process.env.MAIL_HOST,
-  port: parseInt(process.env.MAIL_PORT),
-  secure: false,
-  auth: {
-    user: process.env.MAIL_USER,
-    pass: process.env.MAIL_PASS,
-  },
-});
+let transporter = null;
+
+const getTransporter = () => {
+  if (transporter) return transporter;
+
+  if (!process.env.MAIL_HOST || !process.env.MAIL_PORT || !process.env.MAIL_USER || !process.env.MAIL_PASS) {
+    return null;
+  }
+
+  transporter = nodemailer.createTransport({
+    host: process.env.MAIL_HOST,
+    port: parseInt(process.env.MAIL_PORT, 10),
+    secure: false,
+    auth: {
+      user: process.env.MAIL_USER,
+      pass: process.env.MAIL_PASS,
+    },
+  });
+
+  return transporter;
+};
 
 export const generateInviteToken = (guardianId) => {
   return jwt.sign(
@@ -65,5 +77,19 @@ export const sendGuardianInviteEmail = async ({
     `,
   };
 
-  await transporter.sendMail(mailOptions);
+  const mailer = getTransporter();
+  if (!mailer) {
+    console.log("[GuardianInvite MOCK] MAIL_* env vars missing. Invite email not dispatched.");
+    console.log(`[GuardianInvite MOCK] Invite URL for ${guardianEmail}: ${inviteUrl}`);
+    return { success: true, mock: true };
+  }
+
+  try {
+    const result = await mailer.sendMail(mailOptions);
+    return { success: true, messageId: result?.messageId || null, mock: false };
+  } catch (err) {
+    console.error("[GuardianInvite] Failed to send invite email:", err.message);
+    console.log(`[GuardianInvite MOCK] Invite URL for ${guardianEmail}: ${inviteUrl}`);
+    return { success: false, mock: true, error: err.message };
+  }
 };

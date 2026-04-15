@@ -6,7 +6,9 @@ import helmet  from "helmet";
 import morgan  from "morgan";
 
 import connectDB from "./src/config/db.js";
+import { dbReady } from "./src/config/db.js";
 import { globalErrorHandler } from "./src/middleware/errorHandler.js";
+import mongoose from "mongoose";
 
 import forgeRoutes    from "./src/routes/forge.js";
 import shatterRoutes  from "./src/routes/shatter.js";
@@ -33,26 +35,37 @@ app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true }));
 app.use(morgan(process.env.NODE_ENV === "production" ? "combined" : "dev"));
 
+// ── DB-guard middleware ─────────────────────────────────────────
+// Returns a clear 503 for DB-dependent routes when Mongo is not connected,
+// instead of letting mongoose throw cryptic 500 errors.
+const requireDB = (req, res, next) => {
+  if (mongoose.connection.readyState !== 1) {
+    return res.status(503).json({
+      success: false,
+      error: "Database is currently unavailable. Please try again in a moment.",
+    });
+  }
+  next();
+};
+
 app.get("/health", async (_, res) => {
-  const dbStatus = connectDB.getState ? connectDB.getState() : "unknown"; // connectDB is a function usually, I should check mongoose
-  const mongoose = await import("mongoose");
-  
   res.json({
     status: "ok",
     service: "aura-os-backend-node",
-    database: mongoose.default.connection.readyState === 1 ? "connected" : "disconnected",
+    database: mongoose.connection.readyState === 1 ? "connected" : "disconnected",
     timestamp: new Date().toISOString(),
     uptime: Math.floor(process.uptime()),
     memoryUsage: process.memoryUsage().rss,
   });
 });
 
-app.use("/api/forge",    forgeRoutes);
-app.use("/api/shatter",  shatterRoutes);
-app.use("/api/state",    stateRoutes);
-app.use("/api/clinical", clinicalRoutes); // 🌟 NEW
-app.use("/api/auth",     authRoutes);     // 🌟 AUTH
-app.use("/api/admin", adminRoutes);
+// DB-dependent routes get the guard middleware
+app.use("/api/forge",    requireDB, forgeRoutes);
+app.use("/api/shatter",  requireDB, shatterRoutes);
+app.use("/api/state",    stateRoutes);           // state/init works without DB (fallback ID)
+app.use("/api/clinical", requireDB, clinicalRoutes);
+app.use("/api/auth",     requireDB, authRoutes);
+app.use("/api/admin",    requireDB, adminRoutes);
 
 app.use((req, res) => res.status(404).json({ success: false, error: `Route not found: ${req.method} ${req.path}` }));
 app.use(globalErrorHandler);

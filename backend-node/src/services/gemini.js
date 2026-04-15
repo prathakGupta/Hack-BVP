@@ -9,7 +9,7 @@ const getClient = () => {
   if (!aiClient) {
     const apiKey = process.env.OPENROUTER_API_KEY; // Or DEEPSEEK_API_KEY
     if (!apiKey) {
-      throw new Error("API_KEY is not set in environment variables.");
+      return null;
     }
     aiClient = new OpenAI({
       baseURL: "https://openrouter.ai/api/v1",
@@ -48,8 +48,13 @@ const localFallbackExtraction = (rawText) => {
 export const extractWorries = async (rawText) => {
   if (!rawText || rawText.trim().length < 3) return [];
 
-  const client = getClient();
   const modelName = process.env.OPENROUTER_MODEL || "openai/gpt-4o-mini";
+
+  const client = getClient();
+  if (!client) {
+    console.warn("[OpenRouter] OPENROUTER_API_KEY missing. Using local extractor fallback.");
+    return localFallbackExtraction(rawText);
+  }
 
   console.log(`[OpenRouter] Extracting worries using ${modelName}...`);
 
@@ -65,8 +70,13 @@ export const extractWorries = async (rawText) => {
       response_format: { type: "json_object" } 
     });
 
-    const parsed = JSON.parse(response.choices.message.content);
-    return parsed.worries || [];
+    const content = response?.choices?.[0]?.message?.content;
+    if (!content) {
+      throw new Error("OpenRouter returned an empty response.");
+    }
+
+    const parsed = JSON.parse(content);
+    return Array.isArray(parsed?.worries) ? parsed.worries : [];
 
   } catch (err) {
     console.error(`[OpenRouter] Extraction failed: ${err.message}`);

@@ -47,7 +47,15 @@ export const register = async (req, res) => {
     });
   } catch (error) {
     console.error("Register error:", error);
-    res.status(500).json({ success: false, message: "Server error" });
+    // Duplicate key (email already exists) – Mongoose code 11000
+    if (error.code === 11000) {
+      return res.status(400).json({ success: false, message: "User already exists" });
+    }
+    // Mongoose validation error
+    if (error.name === "ValidationError") {
+      return res.status(400).json({ success: false, message: error.message });
+    }
+    res.status(500).json({ success: false, message: error.message || "Server error" });
   }
 };
 
